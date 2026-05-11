@@ -273,6 +273,23 @@ def _aliases_for_entity(
 # edge to the earliest field — making lint output deterministic.
 FRONTMATTER_LINK_FIELDS: tuple[str, ...] = ("related_concepts", "topics", "people")
 
+# v0.4.9.1: map each typed-list frontmatter field to the implied
+# typed-subdir prefix. Dangling edges sourced from these fields apply
+# the prefix to their ``dst`` so the dangling row is shape-compatible
+# with the corresponding resolved ``<type>/<slug>`` entity_id. Without
+# this, ``wiki_graph_query``'s ``edge.dst.startswith("concepts/")``
+# filter silently excludes real dangling rows even under
+# ``include_dangling=True``, making the v0.4.9 ``--include-dangling``
+# flag a no-op in production. The ``related_concepts`` field implies
+# ``concepts/``; ``topics`` implies ``topics/``; ``people`` implies
+# ``people/``. Targets that already carry a slash (e.g. user wrote
+# ``[[concepts/X]]`` explicitly) are kept verbatim.
+FRONTMATTER_FIELD_PREFIX: dict[str, str] = {
+    "related_concepts": "concepts/",
+    "topics": "topics/",
+    "people": "people/",
+}
+
 
 def _extract_frontmatter_wikilinks(
     frontmatter: dict[str, Any],
@@ -544,9 +561,22 @@ def _build_records(
                     # plumbing in 9.228) can distinguish body wikilinks
                     # from ``related_concepts`` / ``topics`` / ``people``
                     # declarations.
+                    #
+                    # v0.4.9.1: apply the field-implied typed-subdir
+                    # prefix to ``dst`` so the dangling row matches the
+                    # ``<type>/<slug>`` shape that resolved edges use.
+                    # This lets ``wiki_graph_query``'s existing
+                    # ``edge.dst.startswith("concepts/")`` (etc.) filter
+                    # surface dangling rows when ``include_dangling``
+                    # is set, instead of silently excluding them. If
+                    # the user already typed an explicit prefix in
+                    # their wikilink (e.g. ``[[concepts/X]]``), the
+                    # target is kept as-is to avoid double-prefixing.
+                    prefix = FRONTMATTER_FIELD_PREFIX.get(field_name, "")
+                    dangling_dst = target if "/" in target else f"{prefix}{target}"
                     edge_type = EdgeType.BUILDS_ON
                     edge_type_str = edge_type.value
-                    key = (target, edge_type_str)
+                    key = (dangling_dst, edge_type_str)
                     if key in seen:
                         # Body already emitted a dangling row for the
                         # same target — body wins (closer to prose);
@@ -556,7 +586,7 @@ def _build_records(
                     edges.append(
                         EdgeRecord(
                             src=entity.entity_id,
-                            dst=target,
+                            dst=dangling_dst,
                             type=edge_type,
                             note=f"dangling:frontmatter:{field_name}",
                         )

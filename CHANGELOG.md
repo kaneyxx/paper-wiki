@@ -9,6 +9,58 @@ before then may break it.
 
 ## [Unreleased]
 
+## [0.4.9.1] - 2026-05-11
+
+Hot-fix following v0.4.9 real-machine smoke (2026-05-11): the new
+``wiki-graph --include-dangling`` CLI flag was effectively a no-op in
+production because ``compile_graph`` emitted dangling edges with
+raw-string ``dst`` values while query branches filter on
+``edge.dst.startswith("concepts/")`` (etc.). The prefix check silently
+excluded real dangling rows before the include-dangling filter ran.
+v0.4.9 unit tests masked the gap by crafting artificial dangling
+edges with ``concepts/<slug>``-style dsts.
+
+### Fixed
+
+- **`wiki-graph --include-dangling` actually surfaces dangling edges**
+  (Task 9.229) — when a typed-list frontmatter field
+  (``related_concepts`` / ``topics`` / ``people``) emits a dangling
+  edge for an unresolved wikilink, ``compile_graph`` now applies the
+  field-implied typed-subdir prefix to ``dst`` so the dangling row
+  is shape-compatible with the resolved ``<type>/<slug>`` entity_id.
+  Result: ``wiki-graph --concepts-in-topic Y --include-dangling`` now
+  surfaces dangling rows when ``concepts/Y.md`` exists and papers
+  frontmatter-reference it. The flag is no longer dead code.
+
+### Changed
+
+- **Dangling edge ``dst`` shape changed for typed-list frontmatter**
+  (Task 9.229) — previously emitted as the raw user-authored target
+  (e.g. ``"vision-multimodal"``); now emitted with the field-implied
+  prefix (e.g. ``"concepts/vision-multimodal"``). Body wikilinks stay
+  raw because we cannot infer type from prose context. Targets that
+  already contain ``/`` (e.g. user explicitly wrote
+  ``[[concepts/X]]``) are kept as-is to avoid double-prefixing.
+
+### Verified
+
+- TDD: 2 modified + 2 new tests in
+  ``tests/unit/runners/test_wiki_compile_graph.py::TestDanglingEdges``.
+  6 tests in that class all pass; 1548 → 1550 total.
+- Quality gates: ``pytest -q``, ``ruff check``,
+  ``ruff format --check``, ``mypy --strict``, ``claude plugin validate``
+  all clean.
+
+### Notes
+
+- This is a **forward-compatible schema change** for ``edges.jsonl``.
+  Vaults with v0.4.9 dangling rows (raw dsts) still work — the new
+  emit only affects rows produced by v0.4.9.1+. Existing v0.4.9 dsts
+  will refresh to prefixed form on the next ``compile_graph`` run.
+- Body wikilinks remain raw because the type is ambiguous in prose.
+  Users who want body dangling rows queryable should write
+  ``[[<type>/<slug>]]`` explicitly in their wikilinks.
+
 ## [0.4.9] - 2026-05-11
 
 v0.4.9 closes the UX gap surfaced by v0.4.8 Case A real-machine smoke

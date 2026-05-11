@@ -600,7 +600,12 @@ class TestDanglingEdges:
         rows = [json.loads(line) for line in edges_path.read_text().splitlines() if line.strip()]
         assert len(rows) == 1
         assert rows[0]["src"] == "papers/p1"
-        assert rows[0]["dst"] == "vision-multimodal"
+        # v0.4.9.1: dst gets the field-implied ``concepts/`` prefix so
+        # the dangling edge is shape-compatible with resolved entity_ids
+        # (concepts/<slug>). This lets wiki_graph_query's downstream
+        # filters surface it when --include-dangling is set, without
+        # treating dangling as a separate dst-shape special case.
+        assert rows[0]["dst"] == "concepts/vision-multimodal"
         # Note records the originating frontmatter field name so wiki-lint
         # (and 9.228 future plumbing) can distinguish body vs typed-list.
         assert rows[0]["note"] == "dangling:frontmatter:related_concepts"
@@ -640,6 +645,10 @@ class TestDanglingEdges:
         # Body has [[unresolved-body]]; frontmatter ``topics:`` has
         # [[unresolved-topic]]. Both unresolved but from different
         # sources, so their dangling notes must distinguish them.
+        # v0.4.9.1: body dst stays raw (no type hint to apply), while
+        # frontmatter ``topics`` dst gets the ``topics/`` prefix from
+        # the field name so it is shape-compatible with resolved
+        # ``topics/<slug>`` entity_ids.
         (wiki / "papers" / "p1.md").write_text(
             "---\n"
             "canonical_id: arxiv:0001\n"
@@ -653,4 +662,58 @@ class TestDanglingEdges:
         rows = [json.loads(line) for line in edges_path.read_text().splitlines() if line.strip()]
         notes = {row["dst"]: row["note"] for row in rows}
         assert notes["unresolved-body"] == "dangling:body"
-        assert notes["unresolved-topic"] == "dangling:frontmatter:topics"
+        assert notes["topics/unresolved-topic"] == "dangling:frontmatter:topics"
+
+    def test_frontmatter_dangling_with_explicit_prefix_preserves_target(
+        self, tmp_path: Path
+    ) -> None:
+        """v0.4.9.1: when the frontmatter wikilink already carries an
+        explicit prefix (e.g. ``related_concepts: [[concepts/X]]``),
+        the dangling dst is the user-authored target as-is — the field
+        prefix is NOT applied a second time. Without this guard, a
+        user explicitly writing ``[[concepts/X]]`` would produce
+        ``dst="concepts/concepts/X"`` which is nonsensical.
+        """
+        from paperwiki.runners.wiki_compile_graph import compile_graph
+
+        wiki = tmp_path / "Wiki"
+        (wiki / "papers").mkdir(parents=True)
+        (wiki / "papers" / "p1.md").write_text(
+            "---\n"
+            "canonical_id: arxiv:0001\n"
+            "title: P1\n"
+            "related_concepts:\n"
+            "- '[[concepts/explicit-prefix]]'\n"
+            "---\n\n# P1\n"
+        )
+        asyncio.run(compile_graph(tmp_path))
+        edges_path = wiki / ".graph" / "edges.jsonl"
+        rows = [json.loads(line) for line in edges_path.read_text().splitlines() if line.strip()]
+        assert len(rows) == 1
+        assert rows[0]["dst"] == "concepts/explicit-prefix"
+        assert rows[0]["note"] == "dangling:frontmatter:related_concepts"
+
+    def test_frontmatter_dangling_other_field_prefixes(self, tmp_path: Path) -> None:
+        """v0.4.9.1: ``topics:`` and ``people:`` fields apply their
+        respective prefixes — not just ``related_concepts:``.
+        """
+        from paperwiki.runners.wiki_compile_graph import compile_graph
+
+        wiki = tmp_path / "Wiki"
+        (wiki / "papers").mkdir(parents=True)
+        (wiki / "papers" / "p1.md").write_text(
+            "---\n"
+            "canonical_id: arxiv:0001\n"
+            "title: P1\n"
+            "topics:\n"
+            "- '[[some-topic]]'\n"
+            "people:\n"
+            "- '[[some-person]]'\n"
+            "---\n\n# P1\n"
+        )
+        asyncio.run(compile_graph(tmp_path))
+        edges_path = wiki / ".graph" / "edges.jsonl"
+        rows = [json.loads(line) for line in edges_path.read_text().splitlines() if line.strip()]
+        notes = {row["dst"]: row["note"] for row in rows}
+        assert notes["topics/some-topic"] == "dangling:frontmatter:topics"
+        assert notes["people/some-person"] == "dangling:frontmatter:people"
