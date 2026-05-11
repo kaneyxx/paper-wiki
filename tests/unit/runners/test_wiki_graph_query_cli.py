@@ -36,6 +36,7 @@ def capture_query_call(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         concepts_in_topic: str | None = None,
         collaborators_of: str | None = None,
         force_rebuild: bool = False,
+        include_dangling: bool = False,
     ) -> list[dict[str, Any]]:
         captured["vault"] = vault
         captured["wiki_subdir"] = wiki_subdir
@@ -43,6 +44,7 @@ def capture_query_call(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         captured["concepts_in_topic"] = concepts_in_topic
         captured["collaborators_of"] = collaborators_of
         captured["force_rebuild"] = force_rebuild
+        captured["include_dangling"] = include_dangling
         return []
 
     from paperwiki.runners import wiki_graph_query as runner
@@ -193,3 +195,42 @@ def test_wiki_graph_emits_json_in_new_form(
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
     assert isinstance(payload, list)  # query stub returns []
+
+
+# ---------------------------------------------------------------------------
+# Task 9.226 — --include-dangling CLI flag
+# ---------------------------------------------------------------------------
+
+
+def test_include_dangling_flag_inverts_filter(
+    tmp_path: Path,
+    capture_query_call: dict[str, Any],
+) -> None:
+    """``--include-dangling`` passes ``include_dangling=True`` to query()."""
+    from paperwiki.runners import wiki_graph_query as runner
+
+    cli = CliRunner()
+    result = cli.invoke(
+        runner.app,
+        [str(tmp_path), "--papers-citing", "X", "--include-dangling"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert capture_query_call["include_dangling"] is True
+
+
+def test_include_dangling_defaults_to_false(
+    tmp_path: Path,
+    capture_query_call: dict[str, Any],
+) -> None:
+    """Without ``--include-dangling``, query() receives ``include_dangling=False``."""
+    from paperwiki.runners import wiki_graph_query as runner
+
+    cli = CliRunner()
+    result = cli.invoke(
+        runner.app,
+        [str(tmp_path), "--papers-citing", "X"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert capture_query_call["include_dangling"] is False

@@ -9,6 +9,103 @@ before then may break it.
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-05-11
+
+v0.4.9 closes the UX gap surfaced by v0.4.8 Case A real-machine smoke
+(2026-05-11): after `paperwiki digest` writes papers with
+`related_concepts` frontmatter, the v0.4.8 auto-chain banner reported
+`(0 edges, 0 concepts)` and the empty output read as failure to users
+unfamiliar with the v0.4.x two-step Karpathy LLM-Wiki model. v0.4.9
+ships two paired fixes (UX hint + graph fidelity) so the banner
+becomes self-explanatory and the graph reflects user intent.
+
+### Added
+
+- **Empty-state hint banner in digest auto-chain** (Task 9.224) — when
+  `compile_wiki` reports `concepts == 0 AND sources > 0`, the chain
+  appends a 3-line tip pointing at `/paper-wiki:wiki-ingest`:
+  ```
+  ↳ Next step: ingest one or more papers to populate concepts.
+     Example: /paper-wiki:wiki-ingest <canonical_id>
+     This synthesizes concept articles from the paper's content.
+  ```
+  `<canonical_id>` is filled at runtime from `result.recommendations[0]`
+  of THIS digest run. Falls back to literal `<paper-id>` placeholder
+  when the run yielded zero papers but the vault has older sources.
+  Tip respects existing chain opt-outs (`--no-auto-chain` /
+  `PAPERWIKI_NO_AUTO_CHAIN=1`) and is suppressed when `compile_wiki`
+  itself raises (error path takes precedence).
+- **`compile_graph` emits dangling edges for unresolved wikilinks**
+  (Task 9.226) — pre-v0.4.9 the runner silently dropped any wikilink
+  whose target did not resolve to an existing entity (D-X "broken
+  link = invisible" semantics). v0.4.9 flips this: unresolved targets
+  are now emitted with `note="dangling:body"` (body wikilinks) or
+  `note="dangling:frontmatter:<field>"` (typed-list frontmatter:
+  `related_concepts` / `topics` / `people`). `dst` is the raw
+  (unresolved) target string. Type defaults to `BUILDS_ON` since we
+  cannot infer dst kind without a resolved entity. Self-link skip is
+  preserved. The graph now reflects user intent.
+- **`wiki-graph --include-dangling` CLI flag** (Task 9.226) — opt-in
+  flag to surface dangling rows alongside resolved ones in
+  `--papers-citing`, `--concepts-in-topic`, and `--collaborators-of`
+  output. Default behaviour filters them out so existing callers see
+  only resolved relationships.
+
+### Changed
+
+- **`compile_graph` no longer silently drops unresolved wikilinks**
+  (Task 9.226) — `edges.jsonl` now contains dangling rows tagged with
+  `note="dangling:*"`. Downstream consumers of the JSONL should filter
+  by `note` prefix to exclude dangling, or use the
+  `wiki_graph_query.query(include_dangling=False)` default to get the
+  filtered view.
+- **`wiki_graph_query.query()` defaults to filtering dangling**
+  (Task 9.226) — new `include_dangling: bool = False` kwarg. All four
+  query branches (papers_citing / concepts_in_topic-topics /
+  concepts_in_topic-concepts via `_co_occurring_concepts` / collaborators_of)
+  exclude `note="dangling:*"` rows unless explicitly opted in.
+
+### Fixed
+
+- **UX gap from v0.4.8 Case A real-machine smoke** (Tasks 9.224 + 9.226
+  together) — after a fresh digest into an empty vault, users now see
+  a non-empty edges.jsonl AND an actionable in-output hint about the
+  next step. The previously confusing `(0 edges, 0 concepts)` output
+  is replaced with `(N edges, 0 concepts, M papers) ↳ Next step: ...`.
+
+### Verified
+
+- TDD: 12 new tests across `tests/integration/test_digest_auto_chain.py`
+  (3) + `tests/unit/runners/test_wiki_compile_graph.py` (4) +
+  `tests/unit/runners/test_wiki_graph_query_concept_fallback.py` (2)
+  + `tests/unit/runners/test_wiki_graph_query_cli.py` (2). All green.
+- Quality gates: `ruff check`, `ruff format --check`, `mypy --strict`,
+  `claude plugin validate` all clean.
+- Real-machine smoke verdict: TBD — will be captured in
+  `.omc/wiki/v0-4-9-shipped-9-224-9-226-smoke-verdict.md` after PR
+  merge per SPEC §8.1 5-step upgrade flow.
+
+### Internal
+
+- `EdgeRecord.note` semantics extended without schema break: dangling
+  marker (`dangling:body` / `dangling:frontmatter:<field>`) coexists
+  with the existing `frontmatter:<field>` marker (post-9.183) and
+  `None` (body resolved) cases. Sort key already includes `note` so
+  resolved rows continue to sort before dangling rows for the same
+  `(src, dst, type, subtype, evidence)` tuple.
+- `wiki-lint`'s existing `BROKEN_LINK` rule (re-walks concept bodies)
+  is unchanged in v0.4.9 — plumbing it to consume the dangling marker
+  from `edges.jsonl` instead is filed as Task 9.228 for v0.4.10.
+
+### Notes
+
+- **Task 9.225 (concept stub auto-write) deferred** to v0.4.10 or
+  later. Needs explicit D-X semantic ratification vote first (current
+  D-X says "unresolved = drop"; 9.225 would shift to "unresolved =
+  create stub", which changes vault layout). The wiki page
+  `.omc/wiki/v0-4-9-backlog-seed-two-step-ingestion-ux-gap-9-224-9-225-9-226.md`
+  captures the design space.
+
 ## [0.4.8] - 2026-05-05
 
 v0.4.8 batch follow-up. Closes the three follow-up gaps surfaced by

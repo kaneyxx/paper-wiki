@@ -541,3 +541,116 @@ class TestUnknownEdgeTypePreserved:
         # The reader preserves the unknown string verbatim.
         assert records[0].type == "evaluates_on"
         assert isinstance(records[0], EdgeRecord)
+
+
+# ---------------------------------------------------------------------------
+# Task 9.226 — dangling edges for unresolved wikilinks
+#
+# Pre-v0.4.9 the compile_graph runner silently dropped wikilinks whose
+# target did not resolve to an existing entity (D-X "broken link" =
+# invisible). v0.4.9 flips that semantics: unresolved targets are now
+# emitted as edges with ``note="dangling:body"`` (body wikilink) or
+# ``note="dangling:frontmatter:<field>"`` (typed-list frontmatter
+# wikilink) so the graph reflects user intent. wiki-lint's existing
+# BROKEN_LINK rule still re-walks bodies (untouched in 9.226; filed as
+# 9.228 for v0.4.10).
+# ---------------------------------------------------------------------------
+
+
+class TestDanglingEdges:
+    """v0.4.9 Task 9.226: emit (not drop) unresolved wikilink targets."""
+
+    def test_unresolved_body_wikilink_emits_dangling_edge(self, tmp_path: Path) -> None:
+        from paperwiki.runners.wiki_compile_graph import compile_graph
+
+        wiki = tmp_path / "Wiki"
+        (wiki / "papers").mkdir(parents=True)
+        # Paper references [[nonexistent]] in body — no such entity in
+        # any typed subdir, so the wikilink would have been dropped
+        # pre-9.226. v0.4.9 emits a dangling edge instead.
+        (wiki / "papers" / "p1.md").write_text(
+            "---\ncanonical_id: arxiv:0001\ntitle: P1\n---\n\n# P1\n\nBuilds on [[nonexistent]].\n"
+        )
+        asyncio.run(compile_graph(tmp_path))
+        edges_path = wiki / ".graph" / "edges.jsonl"
+        rows = [json.loads(line) for line in edges_path.read_text().splitlines() if line.strip()]
+        assert len(rows) == 1
+        assert rows[0]["src"] == "papers/p1"
+        # dst is the raw (unresolved) target string the user wrote.
+        assert rows[0]["dst"] == "nonexistent"
+        assert rows[0]["note"] == "dangling:body"
+
+    def test_unresolved_frontmatter_wikilink_emits_dangling_edge(self, tmp_path: Path) -> None:
+        from paperwiki.runners.wiki_compile_graph import compile_graph
+
+        wiki = tmp_path / "Wiki"
+        (wiki / "papers").mkdir(parents=True)
+        # related_concepts is a typed-list frontmatter field (9.183)
+        # carrying an unresolved wikilink target.
+        (wiki / "papers" / "p1.md").write_text(
+            "---\n"
+            "canonical_id: arxiv:0001\n"
+            "title: P1\n"
+            "related_concepts:\n"
+            "- '[[vision-multimodal]]'\n"
+            "---\n\n# P1\n"
+        )
+        asyncio.run(compile_graph(tmp_path))
+        edges_path = wiki / ".graph" / "edges.jsonl"
+        rows = [json.loads(line) for line in edges_path.read_text().splitlines() if line.strip()]
+        assert len(rows) == 1
+        assert rows[0]["src"] == "papers/p1"
+        assert rows[0]["dst"] == "vision-multimodal"
+        # Note records the originating frontmatter field name so wiki-lint
+        # (and 9.228 future plumbing) can distinguish body vs typed-list.
+        assert rows[0]["note"] == "dangling:frontmatter:related_concepts"
+
+    def test_resolved_and_dangling_coexist_sorted_resolved_first(self, tmp_path: Path) -> None:
+        from paperwiki.runners.wiki_compile_graph import compile_graph
+
+        wiki = tmp_path / "Wiki"
+        (wiki / "papers").mkdir(parents=True)
+        (wiki / "concepts").mkdir(parents=True)
+        # Existing concept entity so [[transformer]] resolves.
+        (wiki / "concepts" / "transformer.md").write_text(
+            "---\nname: Transformer\naliases: [transformer]\n---\n\n# Transformer\n"
+        )
+        # Paper references one resolved + one unresolved target.
+        (wiki / "papers" / "p1.md").write_text(
+            "---\ncanonical_id: arxiv:0001\ntitle: P1\n---\n\n"
+            "# P1\n\nUses [[transformer]] and [[nonexistent]].\n"
+        )
+        asyncio.run(compile_graph(tmp_path))
+        edges_path = wiki / ".graph" / "edges.jsonl"
+        rows = [json.loads(line) for line in edges_path.read_text().splitlines() if line.strip()]
+        assert len(rows) == 2
+        # The resolved edge sorts first: dst=concepts/transformer
+        # (alphabetically before "nonexistent") AND note=None.
+        assert rows[0]["dst"] == "concepts/transformer"
+        assert rows[0]["note"] is None
+        # Dangling row sorts after.
+        assert rows[1]["dst"] == "nonexistent"
+        assert rows[1]["note"] == "dangling:body"
+
+    def test_dangling_note_field_distinguishes_body_vs_frontmatter(self, tmp_path: Path) -> None:
+        from paperwiki.runners.wiki_compile_graph import compile_graph
+
+        wiki = tmp_path / "Wiki"
+        (wiki / "papers").mkdir(parents=True)
+        # Body has [[unresolved-body]]; frontmatter ``topics:`` has
+        # [[unresolved-topic]]. Both unresolved but from different
+        # sources, so their dangling notes must distinguish them.
+        (wiki / "papers" / "p1.md").write_text(
+            "---\n"
+            "canonical_id: arxiv:0001\n"
+            "title: P1\n"
+            "topics:\n"
+            "- '[[unresolved-topic]]'\n"
+            "---\n\n# P1\n\nBuilds on [[unresolved-body]].\n"
+        )
+        asyncio.run(compile_graph(tmp_path))
+        edges_path = wiki / ".graph" / "edges.jsonl"
+        rows = [json.loads(line) for line in edges_path.read_text().splitlines() if line.strip()]
+        notes = {row["dst"]: row["note"] for row in rows}
+        assert notes["unresolved-body"] == "dangling:body"
+        assert notes["unresolved-topic"] == "dangling:frontmatter:topics"

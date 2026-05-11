@@ -484,10 +484,34 @@ def _build_records(
         seen: set[tuple[str, str]] = set()
         for raw_target in entity.body_wikilinks:
             target = raw_target.strip()
+            if not target:
+                continue
             resolved = alias_map.get(target)
-            if resolved is None or resolved == entity.entity_id:
-                # Unresolved target → wiki-lint (9.158) flags as
-                # BROKEN_LINK; skip from the graph.
+            if resolved == entity.entity_id:
+                # Self-link — never a meaningful edge.
+                continue
+            if resolved is None:
+                # Task 9.226: emit dangling edge so the graph reflects
+                # user intent. Pre-v0.4.9 these were silently dropped;
+                # v0.4.9 keeps them with ``note="dangling:body"`` so
+                # consumers can distinguish dangling from resolved and
+                # filter on demand. The default edge type is BUILDS_ON
+                # since we cannot infer dst kind without a resolved
+                # entity. ``dst`` is the raw (unresolved) target string
+                # the user authored. ``wiki_graph_query`` excludes
+                # ``dangling:*`` rows by default — opt in via
+                # ``include_dangling=True`` or ``--include-dangling``.
+                edge_type = EdgeType.BUILDS_ON
+                edge_type_str = edge_type.value
+                seen.add((target, edge_type_str))
+                edges.append(
+                    EdgeRecord(
+                        src=entity.entity_id,
+                        dst=target,
+                        type=edge_type,
+                        note="dangling:body",
+                    )
+                )
                 continue
             dst_kind = entity_kind_by_id.get(resolved, "")
             edge_type = _infer_edge_type(entity.entity_type, dst_kind)
@@ -508,8 +532,35 @@ def _build_records(
         for field_name in FRONTMATTER_LINK_FIELDS:
             for raw_target in entity.frontmatter_links.get(field_name, ()):
                 target = raw_target.strip()
+                if not target:
+                    continue
                 resolved = alias_map.get(target)
-                if resolved is None or resolved == entity.entity_id:
+                if resolved == entity.entity_id:
+                    continue
+                if resolved is None:
+                    # Task 9.226: emit dangling edge originating from a
+                    # typed-list frontmatter field. ``note`` records the
+                    # field name so consumers (and future wiki-lint
+                    # plumbing in 9.228) can distinguish body wikilinks
+                    # from ``related_concepts`` / ``topics`` / ``people``
+                    # declarations.
+                    edge_type = EdgeType.BUILDS_ON
+                    edge_type_str = edge_type.value
+                    key = (target, edge_type_str)
+                    if key in seen:
+                        # Body already emitted a dangling row for the
+                        # same target — body wins (closer to prose);
+                        # frontmatter origin is suppressed to dedupe.
+                        continue
+                    seen.add(key)
+                    edges.append(
+                        EdgeRecord(
+                            src=entity.entity_id,
+                            dst=target,
+                            type=edge_type,
+                            note=f"dangling:frontmatter:{field_name}",
+                        )
+                    )
                     continue
                 dst_kind = entity_kind_by_id.get(resolved, "")
                 edge_type = _infer_edge_type(entity.entity_type, dst_kind)

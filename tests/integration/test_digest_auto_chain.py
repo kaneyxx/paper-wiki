@@ -438,3 +438,170 @@ async def test_recipe_without_obsidian_reporter_skips_chain(
 
     assert exit_code == 0
     assert chain_call_log == []
+
+
+# ---------------------------------------------------------------------------
+# Task 9.224 — empty-state hint banner
+#
+# When the digest auto-chain reports ``concepts == 0 AND sources > 0``, the
+# user has papers in the vault but nothing has run ``/paper-wiki:wiki-ingest``
+# yet (the v0.4.x two-step Karpathy LLM-Wiki model). v0.4.9 surfaces a
+# 3-line tip pointing at the next step so the empty banner does not read
+# as failure.
+# ---------------------------------------------------------------------------
+
+
+class _EmptyStubSource:
+    """Stub source yielding zero papers — exercises the ``recommendations
+    is empty`` fallback path of the 9.224 tip example id."""
+
+    name = "stub"
+
+    async def fetch(self, ctx: RunContext) -> AsyncIterator[Paper]:
+        return
+        yield  # pragma: no cover - empty async generator
+
+
+def _empty_stub_pipeline() -> Pipeline:
+    return Pipeline(
+        sources=[_EmptyStubSource()],
+        filters=[],
+        scorer=_StubScorer(),
+        reporters=[_StubReporter()],
+    )
+
+
+def test_tip_fires_when_concepts_zero_and_sources_positive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """concepts==0 AND sources>0 → 3-line tip printed with the dynamic
+    example id taken from result.recommendations[0]."""
+    vault_path = tmp_path / "vault"
+    vault_path.mkdir()
+
+    async def fake_compile_graph(
+        vault_path: Path,
+        **_kwargs: object,
+    ) -> CompileGraphResult:
+        return CompileGraphResult(
+            entity_count=10,
+            edge_count=0,
+            citation_count=0,
+            edges_path=vault_path / "Wiki" / ".graph" / "edges.jsonl",
+            citations_path=vault_path / "Wiki" / ".graph" / "citations.jsonl",
+        )
+
+    async def fake_compile_wiki(
+        vault_path: Path,
+        **_kwargs: object,
+    ) -> CompileResult:
+        return CompileResult(
+            index_path=vault_path / "Wiki" / "index.md",
+            concepts=0,
+            sources=10,
+        )
+
+    monkeypatch.setattr(digest_runner, "compile_graph", fake_compile_graph)
+    monkeypatch.setattr(digest_runner, "compile_wiki", fake_compile_wiki)
+    monkeypatch.setattr(digest_runner, "instantiate_pipeline", lambda recipe: _stub_pipeline())
+
+    recipe_path = _write_recipe(tmp_path, vault_path)
+    cli = CliRunner()
+    result = cli.invoke(digest_runner.app, [str(recipe_path)])
+
+    assert result.exit_code == 0, result.output
+    # All three tip lines present.
+    assert "Next step: ingest one or more papers to populate concepts." in result.output
+    assert "Example: /paper-wiki:wiki-ingest arxiv:0001.0001" in result.output
+    assert "This synthesizes concept articles from the paper's content." in result.output
+
+
+def test_tip_absent_when_concepts_present(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """concepts > 0 → tip NOT printed (vault already has concept files)."""
+    vault_path = tmp_path / "vault"
+    vault_path.mkdir()
+
+    async def fake_compile_graph(
+        vault_path: Path,
+        **_kwargs: object,
+    ) -> CompileGraphResult:
+        return CompileGraphResult(
+            entity_count=10,
+            edge_count=5,
+            citation_count=0,
+            edges_path=vault_path / "Wiki" / ".graph" / "edges.jsonl",
+            citations_path=vault_path / "Wiki" / ".graph" / "citations.jsonl",
+        )
+
+    async def fake_compile_wiki(
+        vault_path: Path,
+        **_kwargs: object,
+    ) -> CompileResult:
+        return CompileResult(
+            index_path=vault_path / "Wiki" / "index.md",
+            concepts=3,
+            sources=10,
+        )
+
+    monkeypatch.setattr(digest_runner, "compile_graph", fake_compile_graph)
+    monkeypatch.setattr(digest_runner, "compile_wiki", fake_compile_wiki)
+    monkeypatch.setattr(digest_runner, "instantiate_pipeline", lambda recipe: _stub_pipeline())
+
+    recipe_path = _write_recipe(tmp_path, vault_path)
+    cli = CliRunner()
+    result = cli.invoke(digest_runner.app, [str(recipe_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "Next step: ingest" not in result.output
+    assert "wiki-ingest" not in result.output
+
+
+def test_tip_uses_placeholder_when_no_recommendations(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """sources>0 from older runs + this run wrote 0 papers → tip uses
+    literal '<paper-id>' placeholder rather than crashing or omitting."""
+    vault_path = tmp_path / "vault"
+    vault_path.mkdir()
+
+    async def fake_compile_graph(
+        vault_path: Path,
+        **_kwargs: object,
+    ) -> CompileGraphResult:
+        return CompileGraphResult(
+            entity_count=10,
+            edge_count=0,
+            citation_count=0,
+            edges_path=vault_path / "Wiki" / ".graph" / "edges.jsonl",
+            citations_path=vault_path / "Wiki" / ".graph" / "citations.jsonl",
+        )
+
+    async def fake_compile_wiki(
+        vault_path: Path,
+        **_kwargs: object,
+    ) -> CompileResult:
+        return CompileResult(
+            index_path=vault_path / "Wiki" / "index.md",
+            concepts=0,
+            sources=10,  # older runs left papers in the vault
+        )
+
+    monkeypatch.setattr(digest_runner, "compile_graph", fake_compile_graph)
+    monkeypatch.setattr(digest_runner, "compile_wiki", fake_compile_wiki)
+    monkeypatch.setattr(
+        digest_runner,
+        "instantiate_pipeline",
+        lambda recipe: _empty_stub_pipeline(),
+    )
+
+    recipe_path = _write_recipe(tmp_path, vault_path)
+    cli = CliRunner()
+    result = cli.invoke(digest_runner.app, [str(recipe_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "Example: /paper-wiki:wiki-ingest <paper-id>" in result.output
