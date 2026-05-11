@@ -322,3 +322,89 @@ def test_fallback_output_shape_matches_canonical_path(tmp_path: Path) -> None:
     record = records[0]
     assert set(record.keys()) == {"src", "dst", "type", "weight"}
     assert isinstance(record["weight"], float)
+
+
+# ---------------------------------------------------------------------------
+# Task 9.226 — wiki-graph query filters dangling edges by default
+#
+# v0.4.9 ``compile_graph`` now emits unresolved wikilink targets as
+# ``note="dangling:*"`` rows so the graph reflects user intent. The
+# query API filters those rows out by default so existing callers see
+# only resolved relationships. Opt in via ``include_dangling=True``
+# (or ``--include-dangling`` CLI flag, covered in
+# ``test_wiki_graph_query_cli.py``).
+# ---------------------------------------------------------------------------
+
+
+def test_concepts_in_topic_excludes_dangling_by_default(tmp_path: Path) -> None:
+    """Task 9.226: ``query(concepts_in_topic=...)`` defaults to
+    ``include_dangling=False`` so dangling rows are invisible.
+
+    Both rows share the ``concepts/`` prefix on ``dst`` so the existing
+    canonical-path filter (``dst.startswith("concepts/")``) does not
+    distinguish them — only the new dangling filter does.
+    """
+    _make_entity(tmp_path, subdir="topics", slug="vision-multimodal")
+    _make_entity(tmp_path, subdir="concepts", slug="vlm")
+    _write_edges(
+        tmp_path,
+        [
+            # Resolved — must appear.
+            {
+                "src": "topics/vision-multimodal",
+                "dst": "concepts/vlm",
+                "type": "builds_on",
+                "weight": 1.0,
+            },
+            # Dangling — same ``concepts/`` prefix as the resolved
+            # row above (e.g. user wrote ``[[concepts/dangling-foo]]``
+            # and the file doesn't exist). Must be filtered out by
+            # default.
+            {
+                "src": "topics/vision-multimodal",
+                "dst": "concepts/dangling-foo",
+                "type": "builds_on",
+                "weight": 1.0,
+                "note": "dangling:body",
+            },
+        ],
+    )
+
+    records = query(tmp_path, concepts_in_topic="vision-multimodal")
+
+    assert len(records) == 1
+    assert records[0]["dst"] == "concepts/vlm"
+
+
+def test_concepts_in_topic_includes_dangling_when_opt_in(tmp_path: Path) -> None:
+    """Task 9.226: ``include_dangling=True`` surfaces dangling rows
+    alongside resolved ones."""
+    _make_entity(tmp_path, subdir="topics", slug="vision-multimodal")
+    _make_entity(tmp_path, subdir="concepts", slug="vlm")
+    _write_edges(
+        tmp_path,
+        [
+            {
+                "src": "topics/vision-multimodal",
+                "dst": "concepts/vlm",
+                "type": "builds_on",
+                "weight": 1.0,
+            },
+            {
+                "src": "topics/vision-multimodal",
+                "dst": "concepts/dangling-foo",
+                "type": "builds_on",
+                "weight": 1.0,
+                "note": "dangling:body",
+            },
+        ],
+    )
+
+    records = query(
+        tmp_path,
+        concepts_in_topic="vision-multimodal",
+        include_dangling=True,
+    )
+
+    dsts = {r["dst"] for r in records}
+    assert dsts == {"concepts/vlm", "concepts/dangling-foo"}

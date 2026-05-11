@@ -41,6 +41,7 @@ from paperwiki.core.errors import PaperWikiError, UserError
 from paperwiki.runners.wiki_compile_graph import (
     EDGES_FILENAME,
     GRAPH_SUBDIR,
+    EdgeRecord,
     compile_graph,
     graph_is_stale,
     iter_edges_jsonl,
@@ -121,6 +122,7 @@ def _co_occurring_concepts(
     edges_path: Path,
     *,
     target: str,
+    include_dangling: bool = False,
 ) -> list[dict[str, Any]]:
     """Synthesise co-occurrence edges for a concept-shaped target (Task 9.217).
 
@@ -135,8 +137,15 @@ def _co_occurring_concepts(
 
     Output is sorted by ``dst`` for determinism so SKILL-pipe consumers
     see the same JSON across re-queries on the same vault state.
+
+    Task 9.226: when ``include_dangling=False`` (default), edges with
+    ``note="dangling:*"`` are filtered out of BOTH passes — neither the
+    papers-with-target set nor the co-concept set sees unresolved
+    wikilinks. Set ``include_dangling=True`` to surface dangling rows.
     """
     edges = list(iter_edges_jsonl(edges_path))
+    if not include_dangling:
+        edges = [edge for edge in edges if not _is_dangling(edge)]
 
     papers_with_target = {
         edge.src for edge in edges if edge.dst == target and edge.src.startswith("papers/")
@@ -162,6 +171,20 @@ def _co_occurring_concepts(
         }
         for dst in sorted(co_concepts)
     ]
+
+
+def _is_dangling(edge: EdgeRecord) -> bool:
+    """Return True when ``edge.note`` marks the row as dangling (Task 9.226).
+
+    A dangling edge is one whose ``dst`` did not resolve to an existing
+    entity at compile time; ``wiki_compile_graph`` emits these with
+    ``note="dangling:body"`` or ``note="dangling:frontmatter:<field>"``
+    so consumers can distinguish them from resolved relationships and
+    filter on demand. ``wiki_graph_query.query()`` filters them out by
+    default; opt in via ``include_dangling=True`` (or the
+    ``--include-dangling`` CLI flag).
+    """
+    return edge.note is not None and edge.note.startswith("dangling:")
 
 
 def _ensure_fresh_graph(
@@ -213,6 +236,7 @@ def query(
     concepts_in_topic: str | None = None,
     collaborators_of: str | None = None,
     force_rebuild: bool = False,
+    include_dangling: bool = False,
 ) -> list[dict[str, Any]]:
     """Run one of the three v0.4.x graph queries.
 
@@ -223,6 +247,12 @@ def query(
     :func:`format_pretty` without further processing.
 
     Per R13: auto-rebuilds the ``.graph/`` cache when stale.
+
+    Task 9.226: dangling edges (rows with ``note="dangling:*"`` emitted
+    by ``wiki_compile_graph`` for unresolved wikilink targets) are
+    filtered out by default so query results only surface relationships
+    between existing entities. Set ``include_dangling=True`` to opt in
+    and surface them.
     """
     queries = [papers_citing, concepts_in_topic, collaborators_of]
     if sum(q is not None for q in queries) != 1:
@@ -249,7 +279,7 @@ def query(
                 "weight": edge.weight,
             }
             for edge in iter_edges_jsonl(edges_path)
-            if edge.dst == target_id
+            if edge.dst == target_id and (include_dangling or not _is_dangling(edge))
         ]
         return records
 
@@ -273,16 +303,23 @@ def query(
                     "weight": edge.weight,
                 }
                 for edge in iter_edges_jsonl(edges_path)
-                if edge.src == topic_id and edge.dst.startswith("concepts/")
+                if edge.src == topic_id
+                and edge.dst.startswith("concepts/")
+                and (include_dangling or not _is_dangling(edge))
             ]
             return records
 
         # Fallback path — slug resolved to ``concepts/<slug>`` (the
         # recipe-as-concept case). Synthesise co-occurrence edges by
         # finding papers that link INTO the target and reporting the
-        # OTHER concepts those papers link to.
+        # OTHER concepts those papers link to. The helper applies the
+        # same dangling filter so both branches behave consistently.
         if topic_id.startswith("concepts/"):
-            return _co_occurring_concepts(edges_path, target=topic_id)
+            return _co_occurring_concepts(
+                edges_path,
+                target=topic_id,
+                include_dangling=include_dangling,
+            )
 
         # Other entity types (papers/, people/) have no defined
         # ``--concepts-in-topic`` semantics — return empty rather than
@@ -301,7 +338,9 @@ def query(
             "weight": edge.weight,
         }
         for edge in iter_edges_jsonl(edges_path)
-        if edge.src == person_id and edge.dst.startswith("people/")
+        if edge.src == person_id
+        and edge.dst.startswith("people/")
+        and (include_dangling or not _is_dangling(edge))
     ]
     return records
 
@@ -363,6 +402,19 @@ def main(
         bool,
         typer.Option("--rebuild", help="Force rebuild the graph cache before query."),
     ] = False,
+    include_dangling: Annotated[
+        bool,
+        typer.Option(
+            "--include-dangling",
+            help=(
+                "Include dangling edges (Task 9.226) in the output. By "
+                "default rows with note='dangling:*' (unresolved wikilink "
+                "targets emitted by compile_graph) are filtered out so "
+                "query results only surface relationships between "
+                "existing entities. Pass this flag to surface them."
+            ),
+        ),
+    ] = False,
     json_out: Annotated[
         bool,
         typer.Option(
@@ -417,6 +469,7 @@ def main(
             concepts_in_topic=concepts_in_topic,
             collaborators_of=collaborators_of,
             force_rebuild=rebuild,
+            include_dangling=include_dangling,
         )
     except PaperWikiError as exc:
         # Task 9.211: surface the actual error to stderr — loguru's
