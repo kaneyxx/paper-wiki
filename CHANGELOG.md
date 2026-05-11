@@ -9,12 +9,17 @@ before then may break it.
 
 ## [Unreleased]
 
-## [0.4.9.1] - 2026-05-11
+## [0.4.10] - 2026-05-11
 
-Hot-fix following v0.4.9 real-machine smoke (2026-05-11): the new
-``wiki-graph --include-dangling`` CLI flag was effectively a no-op in
-production because ``compile_graph`` emitted dangling edges with
-raw-string ``dst`` values while query branches filter on
+Hot-fix release closing the v0.4.9 ``--include-dangling`` no-op bug
+identified by 2026-05-11 real-machine smoke. Originally tagged as
+``0.4.9.1`` but CI rejected the 4-segment string for not matching
+SemVer (``\d+\.\d+\.\d+``); re-tagged as ``0.4.10`` per the project
+constraint declared in this CHANGELOG's header (Semantic Versioning).
+
+The new ``wiki-graph --include-dangling`` CLI flag was effectively a
+no-op in production because ``compile_graph`` emitted dangling edges
+with raw-string ``dst`` values while query branches filter on
 ``edge.dst.startswith("concepts/")`` (etc.). The prefix check silently
 excluded real dangling rows before the include-dangling filter ran.
 v0.4.9 unit tests masked the gap by crafting artificial dangling
