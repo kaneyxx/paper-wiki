@@ -201,6 +201,7 @@ async def _run_post_write_chain(
     vault_path: Path | None,
     *,
     allow_chain: bool,
+    sample_paper_id: str | None = None,
 ) -> None:
     """Auto-chain ``compile_graph`` + ``compile_wiki`` after a successful digest.
 
@@ -217,6 +218,15 @@ async def _run_post_write_chain(
     a permission error on ``.graph/`` or a corrupt frontmatter would
     otherwise punish the user with a non-zero exit even though the
     digest itself succeeded.
+
+    Task 9.224 / v0.4.9: when ``compile_wiki`` reports
+    ``concepts == 0 AND sources > 0``, the chain emits a 3-line
+    follow-up tip pointing at ``/paper-wiki:wiki-ingest`` so users
+    unfamiliar with the two-step Karpathy LLM-Wiki model do not read
+    the empty banner as a digest failure. ``sample_paper_id`` (the
+    ``canonical_id`` of the first recommendation from this run)
+    populates the example command; when unavailable, the example
+    falls back to the literal ``<paper-id>`` placeholder.
 
     Skipped when:
 
@@ -254,6 +264,15 @@ async def _run_post_write_chain(
         typer.echo(
             f"wiki-index compiled ({wiki_result.concepts} concepts, {wiki_result.sources} papers)"
         )
+        # Task 9.224: surface the next-step hint when the vault has
+        # papers but no concepts. The empty-state would otherwise look
+        # like a digest failure to users unfamiliar with the two-step
+        # ``digest`` → ``wiki-ingest`` flow.
+        if wiki_result.concepts == 0 and wiki_result.sources > 0:
+            example_id = sample_paper_id or "<paper-id>"
+            typer.echo("↳ Next step: ingest one or more papers to populate concepts.")
+            typer.echo(f"   Example: /paper-wiki:wiki-ingest {example_id}")
+            typer.echo("   This synthesizes concept articles from the paper's content.")
     except (PaperWikiError, OSError) as exc:
         typer.echo(
             f"wiki-index compile failed: {exc} (digest still saved)",
@@ -342,7 +361,18 @@ async def run_digest(
     # Task 9.218 / Phase G: chain the post-write rebuild steps so the
     # user gets a query-ready vault in a single command. Best-effort —
     # failures are warnings, never digest-blockers.
-    await _run_post_write_chain(vault_path, allow_chain=allow_chain)
+    #
+    # Task 9.224 / v0.4.9: pass this run's first recommendation id (if any)
+    # into the chain so the empty-state hint banner can show a live
+    # example arxiv id instead of a hardcoded placeholder.
+    sample_paper_id = (
+        result.recommendations[0].paper.canonical_id if result.recommendations else None
+    )
+    await _run_post_write_chain(
+        vault_path,
+        allow_chain=allow_chain,
+        sample_paper_id=sample_paper_id,
+    )
 
     return 0
 
