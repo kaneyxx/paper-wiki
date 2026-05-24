@@ -226,8 +226,12 @@ your note tree.
 
 ### Recipe & API key
 
-The setup wizard writes your recipe and secrets file for you. To edit by
-hand, recipes under `recipes/*.yaml` are templates:
+The setup wizard writes your recipe and secrets file for you — and asks
+whether to keep the recipe under `~/.config/paper-wiki/` (default) or
+inside the vault at `<vault>/.paperwiki/recipes/` (portable with vault
+sync, Obsidian-invisible; the API key always stays in `secrets.env`,
+never in the vault). To edit by hand, recipes under `recipes/*.yaml` are
+templates:
 
 ```bash
 cp recipes/daily-arxiv.yaml ~/.config/paper-wiki/recipes/daily.yaml
