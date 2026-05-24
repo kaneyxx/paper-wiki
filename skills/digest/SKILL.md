@@ -47,34 +47,28 @@ to `paperwiki:setup`.
    # The resolver populates $CLAUDE_PLUGIN_ROOT (D-9.38.2 → D-9.34.2 + D-9.36.4
    # rolled into the helper) so the bundled-template fallback below works.
    paperwiki_bootstrap
-   CONFIG_ROOT="${PAPERWIKI_HOME:-${PAPERWIKI_CONFIG_DIR:-$HOME/.config/paper-wiki}}"
-   name="${1:-daily}"
-   case "$name" in
-     weekly)         name="weekly-deep-dive" ;;
-     bio|biomedical) name="biomedical-weekly" ;;
-   esac
-   if [ -f "$CONFIG_ROOT/recipes/$name.yaml" ]; then
-       RECIPE="$CONFIG_ROOT/recipes/$name.yaml"
-   elif [ -n "$CLAUDE_PLUGIN_ROOT" ] && [ -f "$CLAUDE_PLUGIN_ROOT/recipes/$name.yaml" ]; then
-       RECIPE="$CLAUDE_PLUGIN_ROOT/recipes/$name.yaml"
-       echo "WARN: using bundled template; no personal recipe at $CONFIG_ROOT/recipes/$name.yaml"
+   [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && export CLAUDE_PLUGIN_ROOT
+   # resolve-recipe owns the resolution order:
+   #   named/path arg → explicit file → $CONFIG_ROOT/recipes/<name>.yaml → bundled
+   #   no arg         → config.toml::default_recipe → $CONFIG_ROOT/recipes/daily.yaml → bundled
+   # Pass the user's arg verbatim; omit it entirely for the default recipe.
+   if [ -n "${1:-}" ]; then
+       RECIPE="$(paperwiki resolve-recipe "$1")" || exit 1
    else
-       echo "ERROR: recipe '$name' not found. Run /paper-wiki:setup."
-       exit 1
+       RECIPE="$(paperwiki resolve-recipe)" || exit 1
    fi
    echo "Using recipe: $RECIPE"
    ```
 
    The `echo "Using recipe:"` line is **mandatory** — it gives the user
-   visibility into which recipe was actually picked. If the user passes
-   an absolute path explicitly (e.g. `/paper-wiki:digest /abs/path.yaml`),
-   skip the case mapping and assign `RECIPE="$1"` directly.
-
-   The recipe-name argument convention: `daily` (default), `weekly`,
-   `biomedical`/`bio`, or any other custom personal recipe name from
-   `~/.config/paper-wiki/recipes/`. If the user explicitly passes
-   `daily-arxiv` or `weekly-deep-dive`, treat those as exact recipe
-   names (no mapping needed) and look them up directly.
+   visibility into which recipe was actually picked. `resolve-recipe`
+   handles everything internally: name aliases (`weekly` →
+   `weekly-deep-dive`, `bio`/`biomedical` → `biomedical-weekly`),
+   absolute paths passed verbatim, the `config.toml::default_recipe`
+   pointer (so a recipe stored under the vault's `.paperwiki/recipes/`
+   resolves), and the bundled template as a last resort (it prints a
+   one-line `WARN:` to stderr when it falls back to bundled). Do not
+   pre-map names or glob recipe paths yourself.
 2. **Source secrets if present.** If
    ``~/.config/paper-wiki/secrets.env`` exists, source it (or ``export``
    each ``KEY=value`` line) before the runner so any

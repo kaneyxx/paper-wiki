@@ -1,12 +1,12 @@
-"""Static-text checks pinning the v0.3.33 digest SKILL Step 1 hardening.
+"""Static-text checks pinning digest SKILL Step 1 recipe resolution.
 
 Background (v0.3.33): the v0.3.32 SKILL described recipe resolution as
 prose, which let Claude run ``ls recipes/`` with a cwd that drifted into
-the plugin cache directory and pick a bundled starter recipe instead of
-the user's personal recipe at ``~/.config/paper-wiki/recipes/``.
-
-These tests pin the explicit-bash replacement so future edits cannot
-silently regress to ambiguous prose.
+the plugin cache directory and pick the wrong recipe. v0.4.12 replaced
+the inline bash resolution with the ``paperwiki resolve-recipe`` runner
+(its resolution order is unit-tested in ``test_resolve_recipe.py``).
+These tests pin that delegation so future edits cannot silently regress
+to ambiguous inline globbing or prose.
 """
 
 from __future__ import annotations
@@ -17,38 +17,35 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 SKILL_PATH = REPO_ROOT / "skills" / "digest" / "SKILL.md"
 
 
-def test_digest_skill_step1_uses_explicit_config_root_resolution() -> None:
-    """Step 1 must contain the absolute-path bash snippet, not prose."""
+def test_digest_skill_step1_delegates_to_resolve_recipe() -> None:
+    """Step 1 must resolve the recipe via the ``resolve-recipe`` runner."""
     body = SKILL_PATH.read_text(encoding="utf-8")
-    assert 'CONFIG_ROOT="${PAPERWIKI_HOME:-' in body, (
-        "SKILL.md Step 1 must define CONFIG_ROOT using the "
-        "PAPERWIKI_HOME -> PAPERWIKI_CONFIG_DIR -> ~/.config/paper-wiki "
-        "precedence chain so personal recipes always resolve regardless of cwd"
+    assert "paperwiki resolve-recipe" in body, (
+        "SKILL.md Step 1 must call `paperwiki resolve-recipe` so resolution "
+        "(personal -> config.toml::default_recipe -> bundled) is deterministic "
+        "and unit-tested, not inlined as cwd-sensitive bash"
     )
 
 
-def test_digest_skill_step1_personal_recipe_first() -> None:
-    """Personal recipe at $CONFIG_ROOT/recipes/ must take precedence over bundled."""
+def test_digest_skill_step1_has_no_inline_recipe_globbing() -> None:
+    """Step 1 must NOT reintroduce the cwd-sensitive inline resolution.
+
+    The personal-before-bundled / default_recipe order now lives in
+    ``resolve-recipe`` (see ``test_resolve_recipe.py``); the SKILL must
+    delegate rather than re-glob recipe paths in bash.
+    """
     body = SKILL_PATH.read_text(encoding="utf-8")
-    assert "$CONFIG_ROOT/recipes/$name.yaml" in body, (
-        "SKILL.md Step 1 must check $CONFIG_ROOT/recipes/$name.yaml first "
-        "(personal recipe before bundled fallback)"
-    )
-    assert "CLAUDE_PLUGIN_ROOT/recipes/$name.yaml" in body, (
-        "SKILL.md Step 1 must fall back to ${CLAUDE_PLUGIN_ROOT}/recipes/ "
-        "only when no personal recipe exists"
+    assert 'CONFIG_ROOT="${PAPERWIKI_HOME:-' not in body, (
+        "SKILL.md Step 1 must not reintroduce inline CONFIG_ROOT globbing; "
+        "delegate to `paperwiki resolve-recipe` instead"
     )
 
 
-def test_digest_skill_step1_maps_weekly_and_biomedical_aliases() -> None:
-    """Case mapping for `weekly` and `bio|biomedical` must be present."""
+def test_digest_skill_step1_documents_resolve_recipe_aliases() -> None:
+    """Step 1 must document the recipe-name aliases resolve-recipe accepts."""
     body = SKILL_PATH.read_text(encoding="utf-8")
     assert "weekly-deep-dive" in body
     assert "biomedical-weekly" in body
-    assert "bio|biomedical" in body, (
-        "SKILL.md Step 1 must include the `bio|biomedical) name=biomedical-weekly` "
-        "case-statement alias mapping"
-    )
 
 
 def test_digest_skill_step1_mandates_visibility_echo() -> None:

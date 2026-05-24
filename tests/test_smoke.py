@@ -388,11 +388,12 @@ def test_digest_skill_forbids_asking_before_auto_chain() -> None:
 
 
 def test_digest_skill_resolves_personal_recipes_and_sources_secrets() -> None:
-    """Daily flow ergonomics: SKILL must look in ~/.config/paper-wiki/recipes
-    first and source ~/.config/paper-wiki/secrets.env before the runner."""
+    """Daily flow ergonomics: SKILL must resolve recipes via resolve-recipe
+    and source ~/.config/paper-wiki/secrets.env before the runner."""
     body = (REPO_ROOT / "skills" / "digest" / "SKILL.md").read_text(encoding="utf-8")
-    assert "~/.config/paper-wiki/recipes" in body, (
-        "digest SKILL must check the personal-recipes dir before bundled templates"
+    assert "paperwiki resolve-recipe" in body, (
+        "digest SKILL must resolve the recipe via `paperwiki resolve-recipe` "
+        "(personal -> config.toml::default_recipe -> bundled), not inline globbing"
     )
     assert "~/.config/paper-wiki/secrets.env" in body, (
         "digest SKILL must source the secrets file so api_key_env resolves"
