@@ -9,6 +9,34 @@ before then may break it.
 
 ## [Unreleased]
 
+## [0.4.12] - 2026-05-24
+
+Recipe-resolution overhaul: `config.toml::default_recipe` now actually
+drives recipe selection, so a recipe can live anywhere — including
+inside the vault.
+
+### Added
+
+- **`paperwiki resolve-recipe` CLI** — centralizes recipe resolution
+  (for a named recipe: explicit path → personal `recipes/<name>.yaml` →
+  bundled; for the default: `config.toml::default_recipe` → personal
+  `recipes/daily.yaml` → bundled). The `digest` SKILL now calls it
+  instead of globbing recipe paths inline.
+- **Setup-wizard recipe-location choice** — `/paper-wiki:setup` now asks
+  whether the recipe should live under `~/.config/paper-wiki/recipes/`
+  (default) or inside the vault at `<vault>/.paperwiki/recipes/`
+  (portable, Obsidian-invisible). The Semantic Scholar key always stays
+  in `secrets.env` under the config root, so a synced/committed vault
+  never leaks it.
+
+### Fixed
+
+- **`config.toml::default_recipe` is no longer a dead field.** It was
+  written by setup but never read — recipe resolution was hardcoded to
+  `~/.config/paper-wiki/recipes/<name>.yaml`. `resolve-recipe` now reads
+  it for the default invocation, so a recipe stored outside the config
+  root (e.g. inside the vault) is reachable.
+
 ## [0.4.11] - 2026-05-24
 
 Housekeeping release: the wiki audit log moves out of the visible
