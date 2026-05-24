@@ -102,8 +102,11 @@ do not pile up.
    walk `suggested_concepts` and, for each, ask the user whether to
    create the concept (yes/no/skip-all). If yes, generate a first draft
    body and call `upsert_concept` with `status="draft"`.
-6. **Append to `_log.md`.** Add a single line:
-   `- <iso8601-utc> wiki-ingest <canonical-id> -> <n> concepts updated`.
+6. **Append to the wiki log.** Run `paperwiki wiki-log "wiki-ingest
+   <canonical-id> -> <n> concepts updated"` (same shim / PATH as Step 2).
+   The runner timestamps the line and writes it to the hidden
+   `<vault>/.paperwiki/wiki-log.md`, which Obsidian ignores (leading-dot
+   directory) so it never clutters the note tree.
 
 ## Auto-bootstrap mode
 
@@ -152,7 +155,7 @@ for interactive use. The flag is for the digest auto-chain only.
 | "The user just gave me an arxiv URL; I can synthesize from memory." | Wrong abstracts and made-up methods sneak in. Always read the actual source file written by analyze. |
 | "Overwriting a `reviewed` concept is fine; I'm just refreshing." | Reviewed status is the user's signal that the prose is correct. Merge or branch into a draft section; never silently overwrite. |
 | "If `source_exists` is false I'll just synthesize from the URL." | The dedup filter relies on the source file's frontmatter. No file means future digests recommend the same paper again. Run analyze first. |
-| "I'll skip `_log.md`; the user doesn't read it." | The compile and lint runners use the log to spot stale concepts. Without it, the wiki's audit trail breaks. |
+| "I'll skip the wiki-log; the user doesn't read it." | It is the wiki's audit trail — the record of what was folded in and when. One `paperwiki wiki-log` call is cheap; skipping it silently erodes that history. |
 | "I'll auto-bootstrap during interactive use too — saves the user a click." | Interactive runs are where the user wants quality control over new concepts. The flag is digest-auto-chain only; do not pass it for manual invocations. |
 | "I'll skip the sentinel body — frontmatter is enough." | Body sentinel makes wiki-lint detection robust to frontmatter format drift. Both the `auto_created: true` field and the sentinel body are required. |
 
@@ -175,6 +178,6 @@ for interactive use. The flag is for the digest auto-chain only.
 - Each affected concept's `last_synthesized` field is today's date.
 - Each affected concept's `sources` list contains the ingested
   canonical id at most once.
-- `_log.md` gains exactly one new line.
+- `<vault>/.paperwiki/wiki-log.md` gains exactly one new line.
 - `/paper-wiki:wiki-lint` shows no `BROKEN_LINK` findings introduced
   by the new prose.

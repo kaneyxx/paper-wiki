@@ -9,6 +9,35 @@ before then may break it.
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-05-24
+
+Housekeeping release: the wiki audit log moves out of the visible
+Obsidian note tree, plus a README reorganization.
+
+### Added
+
+- **`paperwiki wiki-log` CLI** — appends one timestamped line to the
+  vault's wiki audit log. The `wiki-ingest` / `wiki-compile` /
+  `wiki-lint` SKILLs now call it instead of hand-editing a note, so the
+  audit trail is written deterministically.
+
+### Changed
+
+- **Wiki audit log relocated** from the visible `Wiki/_log.md` to the
+  hidden `<vault>/.paperwiki/wiki-log.md`, alongside the dedup and
+  run-status ledgers. Obsidian skips leading-dot directories, so the log
+  no longer clutters the note tree, search, or graph view. It remains a
+  human-facing audit trail only — no runner reads it.
+- **README reorganized** — trimmed version-history noise and redundant
+  upgrade text, fixed stale layout references (`Wiki/sources/` →
+  `Wiki/papers/`), and added a Usage section documenting the daily
+  collect → build → use loop.
+
+### Fixed
+
+- Corrected an inaccurate `wiki-ingest` SKILL note claiming the compile
+  and lint runners read `_log.md` (they do not).
+
 ## [0.4.10] - 2026-05-11
 
 Hot-fix release closing the v0.4.9 ``--include-dangling`` no-op bug
