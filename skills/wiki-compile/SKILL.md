@@ -55,8 +55,9 @@ compile (idempotent, but wastes a run).
    banner, draft a 1-2 sentence narrative summary of the wiki state
    (count of concepts, dominant topics, last_synthesized range).
    Keep it terse — this is index material, not a digest.
-4. **Append to `_log.md`** with `wiki-compile <iso8601> N concepts,
-   M sources`.
+4. **Append to the wiki log.** Run `paperwiki wiki-log "wiki-compile ->
+   N concepts, M sources"`. The runner timestamps it into the hidden
+   `<vault>/.paperwiki/wiki-log.md` (Obsidian-invisible).
 
 ## Common Rationalizations
 

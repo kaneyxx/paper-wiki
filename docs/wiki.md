@@ -13,9 +13,10 @@ through four SKILLs that mirror Karpathy's ingest / query / lint loop.
 
 ```text
 <vault>/
+├── .paperwiki/           # Hidden internal state (Obsidian-invisible)
+│   └── wiki-log.md       # Append-only operation chronicle
 └── Wiki/
     ├── index.md          # Auto-generated table of contents
-    ├── _log.md           # Append-only operation chronicle
     ├── sources/          # One file per ingested paper
     ├── concepts/         # Synthesized topic articles
     └── .drafts/          # Pending review (gitignored)

@@ -81,7 +81,9 @@ or query knowledge (`wiki-query`).
    - `OVERSIZED`: offer to split into two concepts or to summarize.
 6. **Wait for user choice.** Do not auto-fix. Each fix is a separate
    handoff to `wiki-ingest`, manual edit, or removal.
-7. **Append to `_log.md`** if any fix is applied.
+7. **Append to the wiki log** if any fix is applied: `paperwiki wiki-log
+   "wiki-lint -> <summary of fixes>"` (writes to the hidden
+   `<vault>/.paperwiki/wiki-log.md`).
 
 ## Common Rationalizations
 
