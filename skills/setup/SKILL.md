@@ -425,11 +425,30 @@ gracefully (`logger.warning` + `api_key=None`) when
 public 1 req/s rate from a fresh install. Drop it ONLY if the user
 explicitly insists on loud-failing when the key is absent.
 
-Use the `Write` tool to save the recipe to
-`~/.config/paper-wiki/recipes/daily.yaml` (or to
-`$PAPERWIKI_CONFIG_DIR/recipes/daily.yaml` if the user has that env
-var set — power users pointing at e.g. `~/dotfiles/paper-wiki/` get
-that directory written instead). Create the dir first (`mkdir -p`).
+**Recipe location (ask once).** Use `AskUserQuestion` to let the user
+choose where the recipe file lives:
+
+- **Home config** (recommended default) —
+  `~/.config/paper-wiki/recipes/daily.yaml` (or
+  `$PAPERWIKI_CONFIG_DIR/recipes/daily.yaml` when that env var is set,
+  e.g. `~/dotfiles/paper-wiki/`). Keeps config separate from notes; the
+  standard XDG location.
+- **Inside the vault** — `<vault>/.paperwiki/recipes/daily.yaml`. The
+  recipe then travels with the vault (Obsidian Sync / Git / Syncthing)
+  and stays Obsidian-invisible under the leading-dot `.paperwiki/`
+  directory — the same hidden namespace as the dedup, run-status, and
+  wiki-log files. The Semantic Scholar key is **not** written here (it
+  stays in `~/.config/paper-wiki/secrets.env`), so a synced or committed
+  vault never leaks it.
+
+Both work because `resolve-recipe` consults `config.toml::default_recipe`
+(written in Step 9c) to find the recipe wherever it lives. Note: only
+the *default* recipe can live in the vault this way; named recipes
+(`weekly`, `bio`) still resolve from `~/.config/paper-wiki/recipes/` or
+the bundled templates. Call the chosen path `$RECIPE_PATH`.
+
+Use the `Write` tool to save the recipe to `$RECIPE_PATH` (create the
+parent dir first with `mkdir -p`).
 
 #### Step 9b — Write the secrets.env placeholder template
 
@@ -475,7 +494,7 @@ two keys the resolver consults at Rung 4:
 
 ```toml
 default_vault = "<vault path from Q1 — emit verbatim, no tilde expansion>"
-default_recipe = "<absolute path to the recipe written in Step 9a>"
+default_recipe = "<$RECIPE_PATH from Step 9a — the home or vault path the user chose>"
 ```
 
 Use the `Write` tool. Quote the values exactly — the resolver
